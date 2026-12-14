@@ -411,7 +411,7 @@ az account get-access-token --scope api://{TOOLS-APP-ID}/.default --query access
 
 ## Step 7 (optional). EBSCO LinkIQ: your library's own access
 
-Needs an EBSCO Full Text Finder subscription: the profile `customerid.groupid.profileid` and, unless the profile allows guest access, its password. **Try EBSCO's sandbox first:** use `https://sandbox.ebsco.io` below, then switch to `https://api.ebsco.io`.
+Needs an EBSCO Full Text Finder subscription: the profile `customerid.groupid.profileid` and, unless the profile allows guest access, its password. **Try EBSCO's sandbox first:** use `https://sandbox.ebsco.io` below with the public demo profile from [EBSCO's LinkIQ developer docs](https://developer.ebsco.com/knowledge-services/docs/linkiq-overview) and no password, then switch to `https://api.ebsco.io` and your own profile.
 
 1. **Key Vault:** store the password as a secret. Give API Management's managed identity **Key Vault Secrets User** on it.
 2. **API Management → Named values:**
