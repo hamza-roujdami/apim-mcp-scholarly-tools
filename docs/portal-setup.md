@@ -31,7 +31,7 @@ Publishes Crossref, PubMed and Unpaywall (and later EBSCO LinkIQ) in your existi
   - `api.crossref.org`
   - `eutils.ncbi.nlm.nih.gov`
   - `api.unpaywall.org`
-  - `api.ebsco.io` (EBSCO may need your firewall's public IP on its allow-list)
+  - `api.ebsco.io` (EBSCO may need your firewall's public IP on its allow-list), and `sandbox.ebsco.io` to try its sandbox
 - **API Management → APIs → All APIs → Settings → Diagnostic logs:** if Application Insights or Azure Monitor logging is on here, set **Frontend → Response → Number of payload bytes to log** to **0**. Logging response bodies breaks MCP.
 
 ## Step 3. Create the REST API
