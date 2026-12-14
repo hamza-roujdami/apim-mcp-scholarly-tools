@@ -27,9 +27,10 @@ All tools only read. Exposing a REST API as an MCP server works on every API Man
 
 ## Before you start
 
-1. **An Entra app registration** for the tools (for example "Library tools"), with an app role **`Tools.Read`** assigned to each agent's managed identity. Agents get tokens for it.
+1. **An Entra app registration** for the tools (for example "Library tools"), with an app role **`Tools.Read`** (allowed for applications and users) assigned to each agent's managed identity. Agents get tokens for it. To run the test script as yourself, assign the role to yourself too, and add a delegated scope with the Azure CLI (`04b07795-8ddb-461a-bbee-02f9e1bf7b46`) as a pre-authorised client.
 2. **Outbound HTTPS** from API Management to `api.crossref.org`, `eutils.ncbi.nlm.nih.gov`, `api.unpaywall.org` (and `api.ebsco.io` for EBSCO).
 3. If diagnostic logging is set at the **All APIs** scope, set **Frontend response payload bytes to 0**. Logging response bodies breaks MCP streaming.
+4. **For EBSCO with a password:** the password as a Key Vault secret, and API Management's managed identity given **Key Vault Secrets User** on the vault. API Management is a trusted Microsoft service, so it reaches a vault with public access disabled. Right after the role assignment, the first deployment can fail on the `linkiq-password` named value; run it again a few minutes later.
 
 ## Set it up
 
@@ -55,14 +56,15 @@ It signs in with your `az login` account, lists the tools, calls each one with r
 - **The REST API checks the token too.** It's reachable on its own, so the MCP checks alone aren't enough.
 - **Trim responses in the REST API's outbound policy, never in the MCP server's policy.** A Crossref record drops from about 10,000 tokens to about 450. Reading the body in the MCP server's policy breaks streaming.
 - Keep `<backend><base /></backend>` in the REST API policy; a custom `forward-request` there stopped the API-level policy from applying in our tests.
-- These are low-level tools: the agent chains them (identify, then retraction, then free copy, then access). Test your agent's answers end to end, especially retractions.
+- These are low-level tools: the agent chains them (identify, then retraction, then free copy, then access). Test your agent's answers end to end, especially retractions. Agents and apps can also call the REST API directly (output `restUrl`), for checks that must run in code.
+- **PubMed allows 3 requests a second per address without an NCBI API key**, and all calls come from API Management's address. If volume grows, add an `api_key` query parameter to the two PubMed operations.
 - **EBSCO LinkIQ needs only a DOI or PubMed ID.** It finds the journal, ISSN and dates itself, so the agent doesn't have to pass them.
 - **A link from LinkIQ isn't always proof of access.** For an article it can't identify, a profile can still return a catch-all "full text" link. The tool reports `recognised`; treat links as unreliable when it's false.
 - **EBSCO's error messages name the customer profile.** The tool replaces them with a short, neutral message: password refused (401), network address not allowed (403), too many requests (429), or unavailable.
 
 ## Status
 
-Tested end to end in December 2026 on API Management Basic v2:
+Tested end to end in December 2026 on API Management Basic v2, and used by a full agent (Microsoft Agent Framework on Azure Container Apps, with a managed identity) that passes its live evaluation scenarios:
 - the MCP protocol, all five public tools, token checks and response trimming;
 - `ebsco_check_access` against EBSCO's sandbox: a DOI and a PubMed ID resolve, an unknown DOI comes back `recognised: false`, the password header reaches EBSCO (a wrong one is refused), and errors are neutral.
 

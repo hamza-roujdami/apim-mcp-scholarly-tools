@@ -212,3 +212,4 @@ resource mcpPolicy 'Microsoft.ApiManagement/service/apis/policies@2025-09-01-pre
 }
 
 output mcpUrl string = '${apim.properties.gatewayUrl}/${mcpPath}/mcp'
+output restUrl string = '${apim.properties.gatewayUrl}/${restApiName}'
