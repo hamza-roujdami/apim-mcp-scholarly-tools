@@ -32,7 +32,7 @@ All tools only read. Exposing a REST API as an MCP server works on every API Man
 3. If diagnostic logging is set at the **All APIs** scope, set **Frontend response payload bytes to 0**. Logging response bodies breaks MCP streaming.
 4. **For EBSCO with a password:** the password as a Key Vault secret, and API Management's managed identity given **Key Vault Secrets User** on the vault. API Management is a trusted Microsoft service, so it reaches a vault with public access disabled. Right after the role assignment, the first deployment can fail on the `linkiq-password` named value; run it again a few minutes later.
 
-**No EBSCO subscription yet?** Try `ebsco_check_access` against EBSCO's sandbox: set `enableLinkIQ = true`, `linkiqBaseUrl = 'https://sandbox.ebsco.io'` and the public demo profile from [EBSCO's LinkIQ developer docs](https://developer.ebsco.com/knowledge-services/docs/linkiq-overview), with no password. The test script then checks it too. Its link names are demo data.
+**Testing first?** EBSCO has a [sandbox](https://developer.ebsco.com/knowledge-services/docs/linkiq-environment) (`linkiqBaseUrl = 'https://sandbox.ebsco.io'`). Like production, it needs a Full Text Finder profile: use yours, or ask EBSCO for a sandbox profile. With `enableLinkIQ = true`, the test script checks `ebsco_check_access` too.
 
 ## Set it up
 
