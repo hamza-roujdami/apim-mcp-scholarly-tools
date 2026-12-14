@@ -52,6 +52,10 @@ python3 scripts/test_tools.py https://<apim-gateway>/library-tools/mcp api://<to
 
 It signs in with your `az login` account, lists the tools, calls each one with real articles (a retracted paper, a citation, a PubMed ID, free copy and no free copy), and checks that a call without a token is refused. The portal guide has the same tests as a table for the API Management **Test** tab.
 
+## Try it: a test bench
+
+[demo/](demo/) is a small chat app for trying the tools end to end: a Microsoft Agent Framework agent calls your MCP server, the UI shows each tool call with its input and output, EBSCO can be switched on and off, and test prompts are ready to copy. It runs locally or on Azure Container Apps behind Microsoft Entra sign-in.
+
 ## What we learned building it
 
 - **API Management forwards the caller's token to the backend by default.** The policy checks it, then removes `Authorization` before calling the outside APIs. Otherwise Crossref refuses every call, and the agent's token leaks to third parties.

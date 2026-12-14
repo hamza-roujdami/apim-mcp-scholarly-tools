@@ -1,0 +1,3 @@
+/* The test prompts panel on the left of the chat. */
+[data-panel-group-direction="horizontal"] { flex-direction: row-reverse !important; }
+aside { margin-right: 0 !important; margin-left: 1rem !important; }
