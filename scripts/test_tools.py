@@ -64,6 +64,16 @@ for doi in ("10.1056/NEJMoa2034577", "10.1093/eurheartj/ehaa944"):
     best = call("unpaywall_get", doi=doi).get("best_oa_location")
     print(f"   {doi}: {best['url'] + ' (' + best['version'] + ')' if best else 'no free copy'}")
 
+tool_names = {t["name"] for t in rpc("tools/list")["result"]["tools"]}
+if "ebsco_check_access" in tool_names:
+    print("\n5b. The library's access → ebsco_check_access")
+    for ident in ("10.1056/NEJMoa2034577", "33301246", "10.9999/does-not-exist"):
+        r = call("ebsco_check_access", identifier=ident)
+        if "error" in r:
+            print(f"   {ident}: {r['error']}")
+        else:
+            print(f"   {ident}: recognised={r['recognised']}  {r.get('journal')}  links={[l['category'] for l in r['links']]}")
+
 print("\n6. Security: a call without a token")
 try:
     urllib.request.urlopen(urllib.request.Request(URL, b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}',

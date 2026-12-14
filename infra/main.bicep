@@ -29,8 +29,11 @@ param enableLinkIQ bool = false
 @description('EBSCO Full Text Finder profile, customerid.groupid.profileid.')
 param linkiqProfile string = ''
 
-@description('Key Vault secret URI holding the LinkIQ password. API Management\'s managed identity needs Key Vault Secrets User on it.')
+@description('Key Vault secret URI holding the LinkIQ password. Empty: no password (only for profiles that allow guest access). API Management\'s managed identity needs Key Vault Secrets User on it.')
 param linkiqPasswordSecretUri string = ''
+
+@description('LinkIQ base URL: production, or https://sandbox.ebsco.io for EBSCO\'s sandbox.')
+param linkiqBaseUrl string = 'https://api.ebsco.io'
 
 param restApiName string = 'library-sources'
 param mcpApiName string = 'library-tools-mcp'
@@ -117,17 +120,20 @@ var baseOperations = [
   }
 ]
 
+// LinkIQ needs only a DOI or PubMed ID: it finds the journal, ISSN and dates itself. The response is
+// reduced to what an agent needs, including whether EBSCO recognised the article at all: an
+// unrecognised one can still come back with a catch-all link, which is not proof of access.
+// EBSCO's own error messages name the profile, so errors come back as a short, neutral message.
+var linkiqPasswordHeader = empty(linkiqPasswordSecretUri) ? '' : '<set-header name="password" exists-action="override"><value>{{linkiq-password}}</value></set-header>'
+var linkiqTrim = '<choose><when condition="@(context.Response.StatusCode == 200)"><set-body>@{ var j = context.Response.Body.As<JObject>(); var co = (j["contextObjects"] as JArray)?.FirstOrDefault() as JObject; var facts = new Dictionary<string, string>(); foreach (var f in (co?["contextObjectFacts"] as JArray) ?? new JArray()) { var n = (string)f["name"]; if (n != null && !facts.ContainsKey(n)) { facts[n] = (string)f["value"]; } } string Get(string k) { return facts.ContainsKey(k) ? facts[k] : null; } var resolved = Get("jtitle") != null && Get("Publication.StartDate") != "99991231"; var links = new JArray(); foreach (var l in (co?["targetLinks"] as JArray) ?? new JArray()) { var cat = (string)l["category"]; if (cat == "FullText" || cat == "DocumentDelivery" || cat == "ILL") { links.Add(new JObject(new JProperty("category", cat), new JProperty("name", l["linkName"]), new JProperty("text", l["linkText"]), new JProperty("url", l["targetUrl"]))); } } return new JObject(new JProperty("recognised", resolved), new JProperty("journal", Get("jtitle")), new JProperty("issn", Get("issn1") ?? Get("issn")), new JProperty("article", Get("atitle")), new JProperty("doi", Get("doi")), new JProperty("links", links), new JProperty("source", "EBSCO LinkIQ")).ToString(Newtonsoft.Json.Formatting.None); }</set-body></when><otherwise><set-body>@{ var code = context.Response.StatusCode; var reason = code == 401 ? "the profile password was refused" : code == 403 ? "this network address is not allowed (IP allow-list)" : code == 429 ? "too many requests; try again shortly" : "EBSCO could not answer"; return new JObject(new JProperty("error", "Library access check unavailable: " + reason + "."), new JProperty("status", code), new JProperty("source", "EBSCO LinkIQ")).ToString(Newtonsoft.Json.Formatting.None); }</set-body></otherwise></choose>'
+
 var linkiqOperation = {
   name: 'ebsco_check_access'
   url: '/ebsco/access'
   display: 'Check the library\'s access (EBSCO LinkIQ)'
-  description: 'Check whether the library has full-text access to an article, through EBSCO Full Text Finder (LinkIQ). Give the DOI and, from crossref_get_work, the journal ISSN and publication date (YYYY-MM-DD). Full-text links are in contextObjects[].targetLinks[] with category FullText and targetUrl; none means no library access.'
-  params: [
-    { name: 'doi', description: 'The DOI.' }
-    { name: 'issn', description: 'The journal ISSN, for example 0028-4793.' }
-    { name: 'date', description: 'The publication date, YYYY-MM-DD.' }
-  ]
-  policy: '<policies><inbound><base /><set-backend-service base-url="https://api.ebsco.io" /><set-variable name="doi" value="@(context.Request.Url.Query.GetValueOrDefault(${q}doi${q}, ${q}${q}))" /><rewrite-uri template="/ftf/ftfaccount/{{linkiq-profile}}/openurl" copy-unmatched-params="true" /><set-query-parameter name="doi" exists-action="delete" /><set-query-parameter name="id" exists-action="override"><value>@(${q}doi:${q} + (string)context.Variables[${q}doi${q}])</value></set-query-parameter><set-header name="password" exists-action="override"><value>{{linkiq-password}}</value></set-header>${end}'
+  description: 'Check whether the library has access to an article, through EBSCO Full Text Finder (LinkIQ). Give its DOI or PubMed ID. Returns recognised (false means EBSCO could not identify the article: treat any link as unreliable), journal, issn, and links: FullText links mean the library has full text; DocumentDelivery or ILL links mean it can be requested.'
+  params: [ { name: 'identifier', description: 'The DOI (10.1056/NEJMoa2034577) or the PubMed ID (33301246).' } ]
+  policy: '<policies><inbound><base /><set-backend-service base-url="${linkiqBaseUrl}" /><set-variable name="identifier" value="@(context.Request.Url.Query.GetValueOrDefault(${q}identifier${q}, ${q}${q}).Trim())" /><rewrite-uri template="/ftf/ftfaccount/{{linkiq-profile}}/openurl" copy-unmatched-params="false" /><set-query-parameter name="id" exists-action="override"><value>@{ var v = (string)context.Variables[${q}identifier${q}]; return System.Text.RegularExpressions.Regex.IsMatch(v, ${q}^[0-9]{1,9}$${q}) ? ${q}pmid:${q} + v : ${q}doi:${q} + v; }</value></set-query-parameter>${linkiqPasswordHeader}</inbound><backend><base /></backend><outbound><base />${linkiqTrim}</outbound><on-error><base /></on-error></policies>'
 }
 
 var operations = enableLinkIQ ? concat(baseOperations, [ linkiqOperation ]) : baseOperations
@@ -138,7 +144,7 @@ resource linkiqProfileValue 'Microsoft.ApiManagement/service/namedValues@2024-06
   properties: { displayName: 'linkiq-profile', value: linkiqProfile, secret: false }
 }
 
-resource linkiqPassword 'Microsoft.ApiManagement/service/namedValues@2024-06-01-preview' = if (enableLinkIQ) {
+resource linkiqPassword 'Microsoft.ApiManagement/service/namedValues@2024-06-01-preview' = if (enableLinkIQ && !empty(linkiqPasswordSecretUri)) {
   parent: apim
   name: 'linkiq-password'
   properties: {

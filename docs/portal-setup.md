@@ -409,13 +409,13 @@ az account get-access-token --scope api://{TOOLS-APP-ID}/.default --query access
 2. In `mcp.json`, add the header `"Authorization": "Bearer <token>"`.
 3. In Copilot Chat, **Agent** mode, ask: *"Is 10.1016/S0140-6736(97)11096-0 retracted, and is there a free copy of 10.1056/NEJMoa2034577?"*
 
-## Step 7 (later). EBSCO LinkIQ: the library's own access
+## Step 7 (optional). EBSCO LinkIQ: your library's own access
 
-When you have the Full Text Finder profile (`customerid.groupid.profileid`) and its password:
+Needs an EBSCO Full Text Finder subscription: the profile `customerid.groupid.profileid` and, unless the profile allows guest access, its password. **Try EBSCO's sandbox first:** use `https://sandbox.ebsco.io` below, then switch to `https://api.ebsco.io`.
 
-1. **Key Vault:** store the password as a secret. Give API Management's managed identity **Key Vault Secrets User** on the vault.
+1. **Key Vault:** store the password as a secret. Give API Management's managed identity **Key Vault Secrets User** on it.
 2. **API Management → Named values:**
-   - `linkiq-profile`: plain value, the profile ID;
+   - `linkiq-profile`: plain value, the profile;
    - `linkiq-password`: type **Key vault**, pointing at the secret.
 3. **library-sources → + Add operation:**
 
@@ -424,26 +424,25 @@ When you have the Full Text Finder profile (`customerid.groupid.profileid`) and 
 | Display name | `Check the library's access (EBSCO LinkIQ)` |
 | Name | `ebsco_check_access` |
 | URL | **GET** `/ebsco/access` |
-| Query parameters (all required) | `doi`: The DOI; `issn`: The journal ISSN, for example 0028-4793; `date`: The publication date, YYYY-MM-DD |
+| Query parameter (required) | `identifier`: The DOI (10.1056/NEJMoa2034577) or the PubMed ID (33301246). |
 
 **Description:**
 
 ```text
-Check whether the library has full-text access to an article, through EBSCO Full Text Finder (LinkIQ). Give the DOI and, from crossref_get_work, the journal ISSN and publication date (YYYY-MM-DD). Full-text links are in contextObjects[].targetLinks[] with category FullText and targetUrl; none means no library access.
+Check whether the library has access to an article, through EBSCO Full Text Finder (LinkIQ). Give its DOI or PubMed ID. Returns recognised (false means EBSCO could not identify the article: treat any link as unreliable), journal, issn, and links: FullText links mean the library has full text; DocumentDelivery or ILL links mean it can be requested.
 ```
 
-**Policy:**
+**Policy.** For a guest-access profile, remove the `password` header:
 
 ```xml
 <policies>
 	<inbound>
 		<base />
 		<set-backend-service base-url="https://api.ebsco.io" />
-		<set-variable name="doi" value="@(context.Request.Url.Query.GetValueOrDefault("doi", ""))" />
-		<rewrite-uri template="/ftf/ftfaccount/{{linkiq-profile}}/openurl" copy-unmatched-params="true" />
-		<set-query-parameter name="doi" exists-action="delete" />
+		<set-variable name="identifier" value="@(context.Request.Url.Query.GetValueOrDefault("identifier", "").Trim())" />
+		<rewrite-uri template="/ftf/ftfaccount/{{linkiq-profile}}/openurl" copy-unmatched-params="false" />
 		<set-query-parameter name="id" exists-action="override">
-			<value>@("doi:" + (string)context.Variables["doi"])</value>
+			<value>@{ var v = (string)context.Variables["identifier"]; return System.Text.RegularExpressions.Regex.IsMatch(v, "^[0-9]{1,9}$") ? "pmid:" + v : "doi:" + v; }</value>
 		</set-query-parameter>
 		<set-header name="password" exists-action="override">
 			<value>{{linkiq-password}}</value>
@@ -454,6 +453,14 @@ Check whether the library has full-text access to an article, through EBSCO Full
 	</backend>
 	<outbound>
 		<base />
+		<choose>
+			<when condition="@(context.Response.StatusCode == 200)">
+				<set-body>@{ var j = context.Response.Body.As<JObject>(); var co = (j["contextObjects"] as JArray)?.FirstOrDefault() as JObject; var facts = new Dictionary<string, string>(); foreach (var f in (co?["contextObjectFacts"] as JArray) ?? new JArray()) { var n = (string)f["name"]; if (n != null && !facts.ContainsKey(n)) { facts[n] = (string)f["value"]; } } string Get(string k) { return facts.ContainsKey(k) ? facts[k] : null; } var resolved = Get("jtitle") != null && Get("Publication.StartDate") != "99991231"; var links = new JArray(); foreach (var l in (co?["targetLinks"] as JArray) ?? new JArray()) { var cat = (string)l["category"]; if (cat == "FullText" || cat == "DocumentDelivery" || cat == "ILL") { links.Add(new JObject(new JProperty("category", cat), new JProperty("name", l["linkName"]), new JProperty("text", l["linkText"]), new JProperty("url", l["targetUrl"]))); } } return new JObject(new JProperty("recognised", resolved), new JProperty("journal", Get("jtitle")), new JProperty("issn", Get("issn1") ?? Get("issn")), new JProperty("article", Get("atitle")), new JProperty("doi", Get("doi")), new JProperty("links", links), new JProperty("source", "EBSCO LinkIQ")).ToString(Newtonsoft.Json.Formatting.None); }</set-body>
+			</when>
+			<otherwise>
+				<set-body>@{ var code = context.Response.StatusCode; var reason = code == 401 ? "the profile password was refused" : code == 403 ? "this network address is not allowed (IP allow-list)" : code == 429 ? "too many requests; try again shortly" : "EBSCO could not answer"; return new JObject(new JProperty("error", "Library access check unavailable: " + reason + "."), new JProperty("status", code), new JProperty("source", "EBSCO LinkIQ")).ToString(Newtonsoft.Json.Formatting.None); }</set-body>
+			</otherwise>
+		</choose>
 	</outbound>
 	<on-error>
 		<base />
@@ -463,7 +470,22 @@ Check whether the library has full-text access to an article, through EBSCO Full
 
 4. **library-tools-mcp → Tools:** tick `ebsco_check_access`.
 
-**Not yet tested** against a real profile. Check the `password` header, and whether EBSCO needs your firewall IP allow-listed.
+**Test** (Test tab, with the `Authorization` header):
+
+| Input | Expected |
+|---|---|
+| `10.1056/NEJMoa2034577` | 200, `recognised: true`, *The New England Journal of Medicine*, ISSN, and `links` showing what your library offers (`FullText` = access) |
+| `33301246` (a PubMed ID) | 200, the same article |
+| `10.9999/does-not-exist` | 200, `recognised: false`. Ignore any links |
+| With a wrong password | 401 → `"Library access check unavailable: the profile password was refused."` |
+
+**What we tested:**
+- Against EBSCO's sandbox, through API Management and MCP: DOI and PubMed ID lookups, an unknown DOI, the password header (a wrong one refused), and neutral errors.
+- **Only your profile can show:**
+  - whether the links match your real holdings;
+  - whether your password works;
+  - whether EBSCO needs your outbound IP allow-listed (a 403 means it does).
+- **Limits and errors:** 500 requests a minute per customer ID; an unknown profile returns a 500.
 
 ## Good to know
 

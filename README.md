@@ -21,7 +21,7 @@ flowchart LR
 | `pubmed_search` | PubMed | Up to 3 PubMed IDs for a topic or citation |
 | `pubmed_summary` | PubMed | Record by PubMed ID, with its DOI and **"Retracted Publication"** flag |
 | `unpaywall_get` | Unpaywall | A **free legal copy** (URL, version, licence), or none |
-| `ebsco_check_access` (optional) | EBSCO LinkIQ | **Your library's full-text access** (needs an EBSCO Full Text Finder profile) |
+| `ebsco_check_access` (optional) | EBSCO LinkIQ | **Your library's access**, from a DOI or PubMed ID: full-text and document-delivery links, and whether EBSCO recognised the article (needs an EBSCO Full Text Finder subscription) |
 
 All tools only read. Exposing a REST API as an MCP server works on every API Management tier, classic and v2 ([docs](https://learn.microsoft.com/azure/api-management/export-rest-mcp-server)).
 
@@ -55,11 +55,18 @@ It signs in with your `az login` account, lists the tools, calls each one with r
 - **The REST API checks the token too.** It's reachable on its own, so the MCP checks alone aren't enough.
 - **Trim responses in the REST API's outbound policy, never in the MCP server's policy.** A Crossref record drops from about 10,000 tokens to about 450. Reading the body in the MCP server's policy breaks streaming.
 - Keep `<backend><base /></backend>` in the REST API policy; a custom `forward-request` there stopped the API-level policy from applying in our tests.
-- These are low-level tools: the agent chains them (identify, then retraction, then free copy, then access). Test your agent's answers end to end, especially retractions and what it passes between tools.
+- These are low-level tools: the agent chains them (identify, then retraction, then free copy, then access). Test your agent's answers end to end, especially retractions.
+- **EBSCO LinkIQ needs only a DOI or PubMed ID.** It finds the journal, ISSN and dates itself, so the agent doesn't have to pass them.
+- **A link from LinkIQ isn't always proof of access.** For an article it can't identify, a profile can still return a catch-all "full text" link. The tool reports `recognised`; treat links as unreliable when it's false.
+- **EBSCO's error messages name the customer profile.** The tool replaces them with a short, neutral message: password refused (401), network address not allowed (403), too many requests (429), or unavailable.
 
 ## Status
 
-Tested end to end in December 2026 on API Management Basic v2: the MCP protocol, all five public tools, token checks, and response trimming. The optional EBSCO LinkIQ tool follows EBSCO's documentation but hasn't been run against a real profile yet.
+Tested end to end in December 2026 on API Management Basic v2:
+- the MCP protocol, all five public tools, token checks and response trimming;
+- `ebsco_check_access` against EBSCO's sandbox: a DOI and a PubMed ID resolve, an unknown DOI comes back `recognised: false`, the password header reaches EBSCO (a wrong one is refused), and errors are neutral.
+
+Still to test with a real library profile: that the links match the library's holdings, the real password, and whether EBSCO needs your outbound IP allow-listed (it answers 403 if so).
 
 ## License
 
