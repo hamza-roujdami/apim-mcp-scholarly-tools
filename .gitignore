@@ -3,3 +3,4 @@ __pycache__/
 *.local.bicepparam
 demo/.files/
 demo/.chainlit/translations/
+mcp-tools-report.json

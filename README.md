@@ -47,10 +47,14 @@ az deployment group create -g <apim-resource-group> -f infra/main.bicep -p infra
 ## Test
 
 ```bash
+# With an Entra token (your az login account)
 python3 scripts/test_tools.py https://<apim-gateway>/library-tools/mcp api://<tools-app-id>/.default
+
+# Or with an API Management subscription key
+APIM_SUBSCRIPTION_KEY=<key> python3 scripts/test_tools.py https://<apim-gateway>/library-tools/mcp
 ```
 
-It signs in with your `az login` account, lists the tools, calls each one with real articles (a retracted paper, a citation, a PubMed ID, free copy and no free copy), and checks that a call without a token is refused. The portal guide has the same tests as a table for the API Management **Test** tab.
+It lists the tools, calls each one with real articles (a retracted paper, a citation, a PubMed ID, free copy and no free copy, and EBSCO when enabled), and checks that a call without credentials is refused. It saves every tool's input schema and sample answer to `mcp-tools-report.json`, for whoever builds the agent. Python 3.10+, no packages to install. The portal guide has the same tests as a table for the API Management **Test** tab.
 
 ## Try it: a test bench
 
